@@ -1,0 +1,367 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>College Football Dynasty</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101522;color:white;font-family:Arial;text-align:center}
+header{background:#17243a;padding:15px;border-bottom:3px solid #e7bd4b}
+h1{font-size:23px;color:#f5ca54;margin:4px}
+h2{color:#f5ca54}
+button{background:#edc34e;color:#182238;border:0;border-radius:5px;padding:12px 16px;margin:5px;font-weight:bold;font-size:14px}
+button:disabled{opacity:.4}
+.panel{max-width:540px;margin:12px auto;padding:14px;background:#1c2b42;border-radius:9px}
+.hidden{display:none!important}
+.small{font-size:12px;color:#b9c6d8}
+.team{display:inline-block;background:#2b405d;padding:12px;margin:5px;border-radius:6px;min-width:125px}
+.team:active{background:#526b8c}
+#scoreboard{display:flex;justify-content:space-around;background:#080d17;padding:12px;font-weight:bold}
+#field{width:100%;height:250px;background:#277b43;border:4px solid white;position:relative;overflow:hidden;touch-action:manipulation}
+#field canvas{width:100%;height:100%;display:block}
+#playmessage{min-height:35px;font-weight:bold;color:#ffdb70;padding:8px}
+.tabs button{background:#344862;color:white}
+.tabs button.active{background:#edc34e;color:#182238}
+.stat{display:inline-block;padding:10px;background:#2b405d;border-radius:5px;margin:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>🏈 COLLEGE FOOTBALL DYNASTY</h1>
+<div class="small">BUILD YOUR PROGRAM • WIN THE CHAMPIONSHIP</div>
+</header>
+
+<div id="menu" class="panel">
+<h2>MAIN MENU</h2>
+<h3 id="savedTeam">No team selected</h3>
+<button onclick="showTeams()">NEW DYNASTY</button>
+<button onclick="continueGame()">CONTINUE DYNASTY</button>
+<div class="tabs">
+<button onclick="showPage('roster')">ROSTER</button>
+<button onclick="showPage('season')">SEASON</button>
+<button onclick="showPage('recruit')">RECRUITING</button>
+</div>
+<p class="small">A new college football adventure begins here.</p>
+</div>
+
+<div id="teams" class="panel hidden">
+<h2>CHOOSE YOUR PROGRAM</h2>
+<div id="teamList"></div>
+<button onclick="home()">BACK</button>
+</div>
+
+<div id="game" class="panel hidden">
+<div id="scoreboard">
+<div><span id="myTeam">HOME</span><br><span id="myScore">0</span></div>
+<div>Q<span id="quarter">1</span><br><span id="time">2:00</span></div>
+<div>OPPONENT<br><span id="oppScore">0</span></div>
+</div>
+<div style="padding:8px">
+<span class="stat" id="down">1st & 10</span>
+<span class="stat" id="ballSpot">Own 20</span>
+</div>
+<div id="field"><canvas id="canvas"></canvas></div>
+<div id="playmessage">Choose your play, Coach!</div>
+<div id="offense">
+<button onclick="startPlay('pass')">PASS PLAY</button>
+<button onclick="startPlay('run')">RUN PLAY</button>
+<button onclick="startPlay('kick')">KICK</button>
+</div>
+<div id="throwControls" class="hidden">
+<p class="small">Tap a receiver on the field to throw the ball!</p>
+<button onclick="cancelPlay()">CANCEL PLAY</button>
+</div>
+<button onclick="home()">EXIT GAME</button>
+</div>
+
+<div id="roster" class="panel hidden">
+<h2>YOUR TEAM</h2>
+<div id="rosterContent"></div>
+<button onclick="home()">BACK</button>
+</div>
+
+<div id="season" class="panel hidden">
+<h2>SEASON</h2>
+<div id="seasonContent"></div>
+<button onclick="home()">BACK</button>
+</div>
+
+<div id="recruit" class="panel hidden">
+<h2>RECRUITING</h2>
+<p>Find your next stars and build your program.</p>
+<div id="recruitContent"></div>
+<button onclick="home()">BACK</button>
+</div>
+
+<script>
+const teams=[
+"Ohio State","Alabama","Georgia","Texas","Oregon",
+"Notre Dame","Michigan","Penn State","LSU","Florida State",
+"Clemson","Miami","Tennessee","Oklahoma","USC",
+"Arizona State","West Virginia","Wisconsin","Florida","Auburn"
+];
+
+let data=JSON.parse(localStorage.getItem("cfd2")||"null")||{
+team:"",wins:0,losses:0,week:1,rank:25,
+players:[
+["QB","Marcus Reed",91],["RB","Jaylen Brooks",88],
+["WR","Cam Davis",94],["WR","Tyson Bell",86],
+["TE","Noah Carter",83],["OL","Eli Morgan",89],
+["DL","Drew King",87],["LB","Jace Hill",85],
+["DB","Andre Miles",90]
+],
+recruits:3
+};
+
+let game={active:false,quarter:1,seconds:120,score:0,opp:0,
+down:1,yards:10,spot:20,play:"",receivers:[],finished:false};
+
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+let players=[],ball=null,anim=null;
+
+function save(){
+localStorage.setItem("cfd2",JSON.stringify(data));
+}
+function hide(){
+["menu","teams","game","roster","season","recruit"].forEach(id=>
+document.getElementById(id).classList.add("hidden"));
+}
+function home(){
+hide();
+document.getElementById("menu").classList.remove("hidden");
+document.getElementById("savedTeam").textContent=
+data.team?data.team+" | "+data.wins+" W - "+data.losses+" L":"No team selected";
+save();
+}
+function showTeams(){
+hide();
+document.getElementById("teams").classList.remove("hidden");
+document.getElementById("teamList").innerHTML=teams.map(t=>
+`<button onclick="chooseTeam('${t}')">${t}</button>`).join("");
+}
+function chooseTeam(t){
+data.team=t;data.wins=0;data.losses=0;data.week=1;
+save();startGame();
+}
+function continueGame(){
+if(!data.team){showTeams();return}
+startGame();
+}
+function showPage(id){
+hide();
+document.getElementById(id).classList.remove("hidden");
+if(id==="roster")renderRoster();
+if(id==="season")renderSeason();
+if(id==="recruit")renderRecruit();
+}
+function renderRoster(){
+document.getElementById("rosterContent").innerHTML=data.players.map(p=>
+`<div class="team"><b>${p[0]}</b><br>${p[1]}<br>⭐ ${p[2]}</div>`).join("");
+}
+function renderSeason(){
+document.getElementById("seasonContent").innerHTML=
+`<h3>${data.team}</h3>
+<div class="stat">Week ${data.week}</div>
+<div class="stat">${data.wins} Wins</div>
+<div class="stat">${data.losses} Losses</div>
+<div class="stat">Rank #${data.rank}</div>
+<p>Next up: Week ${data.week} opponent</p>
+<p class="small">Win games to improve your ranking and reach the playoffs.</p>`;
+}
+function renderRecruit(){
+let names=["Dylan Price","Malik Stone","Carter James","Jalen West","Micah Ford"];
+document.getElementById("recruitContent").innerHTML=
+`<p>Recruiting points: ${data.recruits}</p>`+
+names.map((n,i)=>`<div class="team"><b>${n}</b><br>⭐ ${5-i%3}<br>
+<button onclick="signRecruit('${n}',${80+i*3})" ${data.recruits<=0?"disabled":""}>RECRUIT</button></div>`).join("");
+}
+function signRecruit(n,rating){
+if(data.recruits<=0)return;
+data.players.push(["WR",n,rating]);
+data.recruits--;
+save();renderRecruit();
+}
+function startGame(){
+hide();
+document.getElementById("game").classList.remove("hidden");
+game={active:true,quarter:1,seconds:120,score:0,opp:0,
+down:1,yards:10,spot:20,play:"",receivers:[],finished:false};
+document.getElementById("myTeam").textContent=data.team;
+drawField();updateScore();
+message("GAME ON! Choose your play, Coach!");
+}
+function message(s){
+document.getElementById("playmessage").textContent=s;
+}
+function updateScore(){
+document.getElementById("myScore").textContent=game.score;
+document.getElementById("oppScore").textContent=game.opp;
+document.getElementById("quarter").textContent=game.quarter;
+document.getElementById("time").textContent=
+Math.floor(game.seconds/60)+":"+String(game.seconds%60).padStart(2,"0");
+let downNames=["1st","2nd","3rd","4th"];
+document.getElementById("down").textContent=
+downNames[Math.min(game.down-1,3)]+" & "+game.yards;
+document.getElementById("ballSpot").textContent="Own "+game.spot;
+}
+function drawField(){
+let w=canvas.width=canvas.clientWidth*2;
+let h=canvas.height=canvas.clientHeight*2;
+ctx.fillStyle="#277b43";ctx.fillRect(0,0,w,h);
+ctx.strokeStyle="#ffffff66";ctx.lineWidth=2;
+for(let i=0;i<=10;i++){
+let x=i*w/10;
+ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();
+}
+ctx.fillStyle="#ffffff";
+ctx.font="bold 22px Arial";
+ctx.fillText("20",w*.08,h*.18);
+ctx.fillText("40",w*.28,h*.18);
+ctx.fillText("50",w*.48,h*.18);
+ctx.fillText("40",w*.68,h*.18);
+ctx.fillText("20",w*.88,h*.18);
+ctx.fillStyle="#f6d35b";
+ctx.font="bold 20px Arial";
+ctx.fillText("YOUR OFFENSE",w*.03,h*.95);
+players=[
+{x:w*.18,y:h*.52,team:"home",name:"QB"},
+{x:w*.33,y:h*.22,team:"home",name:"WR1"},
+{x:w*.33,y:h*.78,team:"home",name:"WR2"},
+{x:w*.45,y:h*.35,team:"home",name:"TE"},
+{x:w*.60,y:h*.23,team:"away"},
+{x:w*.60,y:h*.50,team:"away"},
+{x:w*.60,y:h*.77,team:"away"},
+{x:w*.78,y:h*.40,team:"away"}
+];
+players.forEach(p=>{
+ctx.fillStyle=p.team==="home"?"#f6d34e":"#ed5353";
+ctx.fillRect(p.x-9,p.y-9,18,18);
+ctx.strokeStyle="white";ctx.strokeRect(p.x-9,p.y-9,18,18);
+});
+ball={x:players[0].x,y:players[0].y};
+ctx.fillStyle="#8b4d20";ctx.fillRect(ball.x-5,ball.y-4,11,8);
+}
+function startPlay(type){
+if(!game.active||game.finished)return;
+game.play=type;
+if(type==="kick"){
+if(game.spot>=55){
+game.score+=3;
+message("FIELD GOAL GOOD! +3 POINTS!");
+}else{
+message("FIELD GOAL OUT OF RANGE. TURNOVER!");
+}
+nextPossession();
+return;
+}
+if(type==="run"){
+runPlay();return;
+}
+document.getElementById("offense").classList.add("hidden");
+document.getElementById("throwControls").classList.remove("hidden");
+drawField();
+let w=canvas.width,h=canvas.height;
+players.filter(p=>p.name).forEach((p,i)=>{
+p.y+=i===0?0:(i%2===0?35:-35);
+ctx.fillStyle="#f6d34e";ctx.fillRect(p.x-9,p.y-9,18,18);
+ctx.fillStyle="white";ctx.font="20px Arial";
+ctx.fillText("●",p.x-6,p.y-20);
+});
+message("TAP A YELLOW RECEIVER TO THROW!");
+}
+function runPlay(){
+let gain=Math.floor(Math.random()*9)+2;
+let tackled=Math.random()<.23;
+game.seconds=Math.max(0,game.seconds-10);
+if(tackled)gain=Math.max(1,Math.floor(gain/2));
+game.spot+=gain;
+message((tackled?"TACKLED! ":"NICE RUN! ")+gain+" YARDS!");
+finishDown(gain);
+}
+canvas.addEventListener("click",e=>{
+if(game.play!=="pass"||!game.active)return;
+let r=canvas.getBoundingClientRect();
+let x=(e.clientX-r.left)*canvas.width/r.width;
+let y=(e.clientY-r.top)*canvas.height/r.height;
+let target=players.filter(p=>p.name).sort((a,b)=>
+Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+if(!target||target.name==="QB")return;
+let complete=Math.random()<.72;
+game.seconds=Math.max(0,game.seconds-8);
+if(complete){
+let gain=Math.floor(Math.random()*19)+5;
+game.spot+=gain;
+message("COMPLETE TO "+target.name+"! "+gain+" YARDS!");
+finishDown(gain);
+}else{
+message("PASS INCOMPLETE!");
+game.down++;
+if(game.down>4)nextPossession();
+}
+document.getElementById("offense").classList.remove("hidden");
+document.getElementById("throwControls").classList.add("hidden");
+game.play="";
+});
+function cancelPlay(){
+game.play="";
+document.getElementById("offense").classList.remove("hidden");
+document.getElementById("throwControls").classList.add("hidden");
+message("Choose another play.");
+drawField();
+}
+function finishDown(gain){
+if(game.spot>=100){
+game.score+=7;
+message("TOUCHDOWN! +7 POINTS! 🏆");
+nextPossession();
+return;
+}
+if(gain>=game.yards){
+game.down=1;game.yards=10;
+message(document.getElementById("playmessage").textContent+" FIRST DOWN!");
+}else{
+game.yards-=gain;game.down++;
+}
+if(game.down>4)nextPossession();
+else if(game.seconds<=0)nextQuarter();
+else updateScore();
+}
+function nextPossession(){
+game.spot=20;game.down=1;game.yards=10;
+game.opp+=Math.random()<.25?7:Math.random()<.5?3:0;
+game.seconds=Math.max(0,game.seconds-12);
+message("CHANGE OF POSSESSION!");
+if(game.seconds<=0)nextQuarter();
+updateScore();
+}
+function nextQuarter(){
+if(game.quarter<4){
+game.quarter++;
+game.seconds=120;
+message("START OF QUARTER "+game.quarter+"!");
+}else{
+finishGame();
+return;
+}
+updateScore();
+}
+function finishGame(){
+game.active=false;game.finished=true;
+if(game.score>game.opp)data.wins++;
+else data.losses++;
+data.week++;
+data.recruits++;
+data.rank=Math.max(1,data.rank-(game.score>game.opp?2:0));
+save();
+message("FINAL: "+game.score+" - "+game.opp+
+". "+(game.score>game.opp?"YOU WON! 🏆":"TOUGH LOSS!"));
+document.getElementById("offense").innerHTML=
+'<button onclick="home()">BACK TO DYNASTY</button><button onclick="startGame()">PLAY AGAIN</button>';
+}
+home();
+</script>
+</body>
+</html>
